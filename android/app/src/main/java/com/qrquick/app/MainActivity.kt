@@ -1,6 +1,7 @@
 package com.qrquick.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,6 +20,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,9 +36,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -43,6 +48,8 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.LightMode
@@ -55,6 +62,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,6 +90,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -92,13 +101,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.launch
@@ -132,7 +147,7 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         when (intent.action) {
             Intent.ACTION_SEND -> {
-                if (intent.type?.startsWith("image/") == true) {
+                if (intent.type?.startsWith("image/") == true || intent.type == "application/pdf") {
                     val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                     } else {
@@ -164,7 +179,7 @@ private val LightColors = lightColorScheme(
     primary = Color(0xFF2563EB),
     onPrimary = Color.White,
     secondary = Color(0xFF06B6D4),
-    background = Color(0xFFF1F5F9),
+    background = Color(0xFFEEF2FF),
     surface = Color.White,
     surfaceVariant = Color(0xFFE2E8F0)
 )
@@ -178,10 +193,20 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Color(0xFF1E293B)
 )
 
+private data class QrColorPreset(val name: String, val fgInt: Int, val bgInt: Int)
+
+private val QR_COLOR_PRESETS = listOf(
+    QrColorPreset("深藍黑", android.graphics.Color.parseColor("#0F172A"), android.graphics.Color.WHITE),
+    QrColorPreset("靛藍", android.graphics.Color.parseColor("#1E3A8A"), android.graphics.Color.WHITE),
+    QrColorPreset("森綠", android.graphics.Color.parseColor("#065F46"), android.graphics.Color.WHITE),
+    QrColorPreset("暖棕", android.graphics.Color.parseColor("#7C2D12"), android.graphics.Color.parseColor("#FFFBEB")),
+    QrColorPreset("紫羅蘭", android.graphics.Color.parseColor("#581C87"), android.graphics.Color.WHITE)
+)
+
 data class BatchScanResult(
     val index: Int,
     val decoded: String?,
-    val isUrl: Boolean
+    val inspection: QrInspection?
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,6 +218,7 @@ fun QRQuickApp(
     onSharedTextConsumed: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     var themeMode by remember { mutableStateOf(HistoryStore.getThemeMode(context)) }
@@ -203,14 +229,23 @@ fun QRQuickApp(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var genMode by remember { mutableStateOf("url") }
     var urlInput by remember { mutableStateOf("https://www.google.com") }
+    var wifiSsid by remember { mutableStateOf("") }
+    var wifiPass by remember { mutableStateOf("") }
+    var wifiEnc by remember { mutableStateOf("WPA") }
+    var wifiHidden by remember { mutableStateOf(false) }
+    var plainTextInput by remember { mutableStateOf("") }
     var noteInput by remember { mutableStateOf("") }
     var ecLevel by remember { mutableStateOf(ErrorCorrectionLevel.M) }
+    var selectedPresetIdx by remember { mutableIntStateOf(0) }
     var showWatermark by remember { mutableStateOf(true) }
-    var autoOpenChrome by remember { mutableStateOf(HistoryStore.getAutoOpenChrome(context)) }
+    var showFullscreenQr by remember { mutableStateOf(false) }
+    var previewBeforeOpen by remember { mutableStateOf(HistoryStore.getPreviewBeforeOpen(context)) }
 
     var isScanning by remember { mutableStateOf(false) }
     var showCameraScanner by remember { mutableStateOf(false) }
+    var pendingPreviewInspection by remember { mutableStateOf<QrInspection?>(null) }
     var scanStatusMessage by remember { mutableStateOf<String?>(null) }
     var batchScanResults by remember { mutableStateOf<List<BatchScanResult>>(emptyList()) }
 
@@ -219,55 +254,68 @@ fun QRQuickApp(
     var historyFilter by remember { mutableStateOf("all") }
     var editingItem by remember { mutableStateOf<HistoryItem?>(null) }
 
-    // GitHub Gist Sync Dialog state
     var showGistDialog by remember { mutableStateOf(false) }
     var gistToken by remember { mutableStateOf(HistoryStore.getGistToken(context)) }
     var gistId by remember { mutableStateOf(HistoryStore.getGistId(context)) }
     var isSyncingGist by remember { mutableStateOf(false) }
     var gistStatusMsg by remember { mutableStateOf<String?>(null) }
 
-    val qrBitmap: Bitmap? = remember(urlInput, noteInput, ecLevel, showWatermark) {
-        val normalized = QrUtils.normalizeUrl(urlInput)
-        if (normalized.isBlank()) null else QrUtils.generateQrBitmap(
-            content = normalized,
+    val activePayload: String = remember(genMode, urlInput, wifiSsid, wifiPass, wifiEnc, wifiHidden, plainTextInput) {
+        when (genMode) {
+            "wifi" -> QrUtils.buildWifiQrString(wifiSsid, wifiPass, wifiEnc, wifiHidden)
+            "text" -> plainTextInput.trim()
+            else -> QrUtils.normalizeUrl(urlInput)
+        }
+    }
+
+    val preset = QR_COLOR_PRESETS[selectedPresetIdx]
+    val qrBitmap: Bitmap? = remember(activePayload, noteInput, ecLevel, showWatermark, selectedPresetIdx) {
+        if (activePayload.isBlank()) null else QrUtils.generateQrBitmap(
+            content = activePayload,
             sizePx = 840,
             ecLevel = ecLevel,
-            caption = if (showWatermark) noteInput else null
+            caption = if (showWatermark) noteInput else null,
+            fgColor = preset.fgInt,
+            bgColor = preset.bgInt
         )
     }
 
     fun handleLiveCameraResult(raw: String) {
         showCameraScanner = false
-        val norm = QrUtils.normalizeUrl(raw)
-        val isUrl = QrUtils.isWebUrl(norm)
-        historyItems = HistoryStore.addItem(context, "scan", if (isUrl) norm else raw, "相機掃描")
-        batchScanResults = listOf(BatchScanResult(1, if (isUrl) norm else raw, isUrl))
-        if (isUrl && autoOpenChrome) {
-            val (_, msg) = QrUtils.openInChrome(context, norm)
-            scanStatusMessage = msg
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        val info = QrUtils.inspectQrContent(raw)
+        val autoTitle = info.wifiInfo?.let { "Wi-Fi: ${it.ssid}" } ?: info.categoryLabel
+        historyItems = HistoryStore.addItem(context, "scan", info.normalizedContent, autoTitle)
+        batchScanResults = listOf(BatchScanResult(1, info.normalizedContent, info))
+        scanStatusMessage = "${info.categoryEmoji} 已辨識：${info.categoryLabel}"
+
+        if (previewBeforeOpen) {
+            pendingPreviewInspection = info
+        } else if (info.isUrl) {
+            val (_, msg) = QrUtils.openInChrome(context, info.normalizedContent)
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         } else {
-            scanStatusMessage = if (isUrl) "相機掃描成功，點擊按鈕以 Chrome 開啟" else "相機已掃描文字內容"
+            pendingPreviewInspection = info
         }
     }
 
-    fun scanPhotoUris(uris: List<Uri>) {
+    fun scanFileUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
             isScanning = true
-            scanStatusMessage = "正在掃描 ${uris.size} 張相片..."
+            scanStatusMessage = "正在掃描 ${uris.size} 個檔案..."
             val results = mutableListOf<BatchScanResult>()
             var updatedHistory = historyItems
 
             uris.forEachIndexed { idx, uri ->
                 val decoded = QrUtils.decodeQrFromUri(context, uri)
                 if (!decoded.isNullOrBlank()) {
-                    val norm = QrUtils.normalizeUrl(decoded)
-                    val isUrl = QrUtils.isWebUrl(norm)
-                    updatedHistory = HistoryStore.addItem(context, "scan", if (isUrl) norm else decoded)
-                    results.add(BatchScanResult(idx + 1, if (isUrl) norm else decoded, isUrl))
+                    val info = QrUtils.inspectQrContent(decoded)
+                    val autoTitle = info.wifiInfo?.let { "Wi-Fi: ${it.ssid}" } ?: info.categoryLabel
+                    updatedHistory = HistoryStore.addItem(context, "scan", info.normalizedContent, autoTitle)
+                    results.add(BatchScanResult(idx + 1, info.normalizedContent, info))
                 } else {
-                    results.add(BatchScanResult(idx + 1, null, false))
+                    results.add(BatchScanResult(idx + 1, null, null))
                 }
             }
 
@@ -275,21 +323,25 @@ fun QRQuickApp(
             batchScanResults = results
             isScanning = false
 
-            val okList = results.filter { !it.decoded.isNullOrBlank() }
+            val okList = results.filter { it.inspection != null }
+            if (okList.isNotEmpty()) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+
             if (uris.size == 1 && okList.size == 1) {
-                val first = okList.first()
-                if (first.isUrl && autoOpenChrome) {
-                    val (_, msg) = QrUtils.openInChrome(context, first.decoded!!)
-                    scanStatusMessage = msg
+                val info = okList.first().inspection!!
+                scanStatusMessage = "${info.categoryEmoji} 已辨識：${info.categoryLabel}"
+                if (previewBeforeOpen) {
+                    pendingPreviewInspection = info
+                } else if (info.isUrl) {
+                    val (_, msg) = QrUtils.openInChrome(context, info.normalizedContent)
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
-                    scanStatusMessage = if (first.isUrl) "已辨識網址，點擊按鈕以 Chrome 開啟" else "已掃描文字內容"
+                    pendingPreviewInspection = info
                 }
             } else if (okList.isNotEmpty()) {
-                scanStatusMessage = "批次掃描完成：${okList.size} / ${uris.size} 張辨識成功並已存入歷史紀錄"
+                scanStatusMessage = "批次掃描完成：${okList.size} / ${uris.size} 個檔案辨識成功"
                 Toast.makeText(context, "成功辨識 ${okList.size} 個 QR Code", Toast.LENGTH_SHORT).show()
             } else {
-                scanStatusMessage = "相片中找不到清晰的 QR Code，請換張相片重試"
+                scanStatusMessage = "檔案中找不到清晰的 QR Code，請換個檔案重試"
                 Toast.makeText(context, "未偵測到 QR Code", Toast.LENGTH_SHORT).show()
             }
         }
@@ -311,13 +363,14 @@ fun QRQuickApp(
     LaunchedEffect(sharedImageUris) {
         if (sharedImageUris.isNotEmpty()) {
             selectedTab = 1
-            scanPhotoUris(sharedImageUris)
+            scanFileUris(sharedImageUris)
             onSharedImagesConsumed()
         }
     }
 
     LaunchedEffect(sharedTextUrl) {
         if (!sharedTextUrl.isNullOrBlank()) {
+            genMode = "url"
             urlInput = sharedTextUrl
             selectedTab = 0
             historyItems = HistoryStore.addItem(context, "gen", QrUtils.normalizeUrl(sharedTextUrl))
@@ -328,11 +381,16 @@ fun QRQuickApp(
 
     val singlePhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) scanPhotoUris(listOf(uri)) }
+    ) { uri -> if (uri != null) scanFileUris(listOf(uri)) }
 
     val multiPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 15)
-    ) { uris -> if (uris.isNotEmpty()) scanPhotoUris(uris) }
+    ) { uris -> if (uris.isNotEmpty()) scanFileUris(uris) }
+
+    // 支援匯入 .svg、.pdf、.webp、.jfif、.bmp、.gif、.png、.jpg 等任何檔案格式
+    val anyFileQrPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) scanFileUris(uris) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -380,6 +438,31 @@ fun QRQuickApp(
     }
 
     MaterialTheme(colorScheme = if (isDark) DarkColors else LightColors) {
+        if (pendingPreviewInspection != null) {
+            SmartScanPreviewDialog(
+                inspection = pendingPreviewInspection!!,
+                onDismiss = { pendingPreviewInspection = null },
+                onOpenUrl = { urlToOpen ->
+                    pendingPreviewInspection = null
+                    val (_, msg) = QrUtils.openInChrome(context, urlToOpen)
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                },
+                onCopy = { textToCopy, label ->
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("QRQuick", textToCopy))
+                    Toast.makeText(context, "已複製$label", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+
+        if (showFullscreenQr && qrBitmap != null) {
+            FullscreenQrDialog(
+                bitmap = qrBitmap,
+                caption = noteInput.trim().ifEmpty { activePayload },
+                onDismiss = { showFullscreenQr = false }
+            )
+        }
+
         if (showCameraScanner) {
             CameraScannerDialog(
                 onQrDetected = { handleLiveCameraResult(it) },
@@ -391,7 +474,7 @@ fun QRQuickApp(
             var draftTitle by remember(editingItem) { mutableStateOf(editingItem!!.title) }
             AlertDialog(
                 onDismissRequest = { editingItem = null },
-                title = { Text("編輯網址備註") },
+                title = { Text("編輯備註") },
                 text = {
                     OutlinedTextField(
                         value = draftTitle,
@@ -481,6 +564,16 @@ fun QRQuickApp(
                     TopAppBar(
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Brush.linearGradient(listOf(Color(0xFF1E1B4B), Color(0xFF2563EB), Color(0xFF06B6D4)))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("QR", color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium)
+                                }
+                                Spacer(Modifier.width(10.dp))
                                 Text("QRQuick", fontWeight = FontWeight.ExtraBold)
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
@@ -512,9 +605,7 @@ fun QRQuickApp(
                                 )
                             }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                     )
                 },
                 bottomBar = {
@@ -530,7 +621,7 @@ fun QRQuickApp(
                                 selected = selectedTab == 1,
                                 onClick = { selectedTab = 1 },
                                 icon = { Icon(Icons.Default.ImageSearch, contentDescription = null) },
-                                label = { Text("掃描 QR") }
+                                label = { Text("掃描匯入") }
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 2,
@@ -549,31 +640,57 @@ fun QRQuickApp(
                         .padding(innerPadding)
                         .verticalScroll(scrollState)
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Quick stats banner
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatBadge("總紀錄 ${historyItems.size}")
+                        StatBadge("置頂 ${historyItems.count { it.pinned }}")
+                        StatBadge(if (previewBeforeOpen) "先預覽確認" else "掃描直開")
+                    }
+
                     val renderGen: @Composable () -> Unit = {
                         GeneratorCard(
+                            genMode = genMode,
+                            onModeChange = { genMode = it },
                             urlInput = urlInput,
                             onUrlChange = { urlInput = it },
+                            wifiSsid = wifiSsid,
+                            onWifiSsidChange = { wifiSsid = it },
+                            wifiPass = wifiPass,
+                            onWifiPassChange = { wifiPass = it },
+                            wifiEnc = wifiEnc,
+                            onWifiEncChange = { wifiEnc = it },
+                            wifiHidden = wifiHidden,
+                            onWifiHiddenChange = { wifiHidden = it },
+                            plainTextInput = plainTextInput,
+                            onPlainTextChange = { plainTextInput = it },
                             noteInput = noteInput,
                             onNoteChange = { noteInput = it },
                             ecLevel = ecLevel,
                             onEcLevelChange = { ecLevel = it },
+                            selectedPresetIdx = selectedPresetIdx,
+                            onPresetChange = { selectedPresetIdx = it },
                             showWatermark = showWatermark,
                             onShowWatermarkChange = { showWatermark = it },
                             qrBitmap = qrBitmap,
+                            onOpenFullscreen = { if (qrBitmap != null) showFullscreenQr = true },
                             onSaveHistory = {
-                                val norm = QrUtils.normalizeUrl(urlInput)
-                                if (norm.isNotBlank()) historyItems = HistoryStore.addItem(context, "gen", norm, noteInput)
+                                if (activePayload.isNotBlank()) {
+                                    val autoTitle = noteInput.trim().ifEmpty {
+                                        if (genMode == "wifi") "Wi-Fi: ${wifiSsid.trim()}" else ""
+                                    }
+                                    historyItems = HistoryStore.addItem(context, "gen", activePayload, autoTitle)
+                                }
                             }
                         )
                     }
                     val renderScan: @Composable () -> Unit = {
                         PhotoScannerCard(
-                            autoOpenChrome = autoOpenChrome,
-                            onAutoOpenChange = {
-                                autoOpenChrome = it
-                                HistoryStore.setAutoOpenChrome(context, it)
+                            previewBeforeOpen = previewBeforeOpen,
+                            onPreviewBeforeOpenChange = {
+                                previewBeforeOpen = it
+                                HistoryStore.setPreviewBeforeOpen(context, it)
                             },
                             isScanning = isScanning,
                             scanStatusMessage = scanStatusMessage,
@@ -584,7 +701,11 @@ fun QRQuickApp(
                             },
                             onPickMultiPhotos = {
                                 multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }
+                            },
+                            onPickAnyFile = {
+                                anyFileQrPicker.launch(arrayOf("image/*", "image/svg+xml", "application/pdf"))
+                            },
+                            onInspectResult = { pendingPreviewInspection = it }
                         )
                     }
                     val renderHistory: @Composable () -> Unit = {
@@ -595,7 +716,12 @@ fun QRQuickApp(
                             filter = historyFilter,
                             onFilterChange = { historyFilter = it },
                             onLoadToGenerator = { item ->
-                                urlInput = item.content
+                                val wifi = QrUtils.parseWifiQr(item.content)
+                                when {
+                                    wifi != null -> { genMode = "wifi"; wifiSsid = wifi.ssid; wifiPass = wifi.password; wifiEnc = wifi.encryption }
+                                    QrUtils.isWebUrl(item.content) -> { genMode = "url"; urlInput = item.content }
+                                    else -> { genMode = "text"; plainTextInput = item.content }
+                                }
                                 noteInput = item.title
                                 selectedTab = 0
                             },
@@ -637,62 +763,249 @@ fun QRQuickApp(
 }
 
 @Composable
+private fun StatBadge(text: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun SmartScanPreviewDialog(
+    inspection: QrInspection,
+    onDismiss: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onCopy: (String, String) -> Unit
+) {
+    val accent = Color(inspection.accentHex)
+    val (cleanedUrl, _) = remember(inspection.normalizedContent) { QrUtils.cleanTrackingUrl(inspection.normalizedContent) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(shape = RoundedCornerShape(999.dp), color = accent) {
+                    Text(
+                        text = "${inspection.categoryEmoji} ${inspection.categoryLabel}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+                Text(
+                    text = inspection.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = inspection.wifiInfo?.let {
+                            "Wi-Fi 名稱：${it.ssid}\n密碼：${it.password.ifEmpty { "(無密碼)" }}"
+                        } ?: inspection.normalizedContent,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+                if (inspection.isUrl && inspection.hasTrackingParams) {
+                    OutlinedButton(
+                        onClick = { onOpenUrl(cleanedUrl) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("清理追蹤參數後以 Chrome 開啟")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (inspection.isUrl) {
+                Button(onClick = { onOpenUrl(inspection.normalizedContent) }) {
+                    Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("確認用 Chrome 開啟")
+                }
+            } else if (inspection.wifiInfo != null && inspection.wifiInfo.password.isNotEmpty()) {
+                Button(onClick = { onCopy(inspection.wifiInfo.password, " Wi-Fi 密碼"); onDismiss() }) {
+                    Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("複製 Wi-Fi 密碼")
+                }
+            } else {
+                Button(onClick = { onCopy(inspection.normalizedContent, "內容"); onDismiss() }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("複製內容")
+                }
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onCopy(inspection.normalizedContent, "內容") }) { Text("複製") }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        }
+    )
+}
+
+@Composable
+private fun FullscreenQrDialog(
+    bitmap: Bitmap,
+    caption: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val window = (context as? Activity)?.window
+        val prevBrightness = window?.attributes?.screenBrightness ?: -1f
+        window?.let { val lp = it.attributes; lp.screenBrightness = 1.0f; it.attributes = lp }
+        onDispose { window?.let { val lp = it.attributes; lp.screenBrightness = prevBrightness; it.attributes = lp } }
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.White).clickable { onDismiss() }.padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Image(bitmap = bitmap.asImageBitmap(), contentDescription = "全螢幕高亮 QR Code", modifier = Modifier.size(310.dp))
+                Text(text = caption, color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Button(onClick = onDismiss) { Text("關閉全螢幕展示") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GeneratorCard(
+    genMode: String,
+    onModeChange: (String) -> Unit,
     urlInput: String,
     onUrlChange: (String) -> Unit,
+    wifiSsid: String,
+    onWifiSsidChange: (String) -> Unit,
+    wifiPass: String,
+    onWifiPassChange: (String) -> Unit,
+    wifiEnc: String,
+    onWifiEncChange: (String) -> Unit,
+    wifiHidden: Boolean,
+    onWifiHiddenChange: (Boolean) -> Unit,
+    plainTextInput: String,
+    onPlainTextChange: (String) -> Unit,
     noteInput: String,
     onNoteChange: (String) -> Unit,
     ecLevel: ErrorCorrectionLevel,
     onEcLevelChange: (ErrorCorrectionLevel) -> Unit,
+    selectedPresetIdx: Int,
+    onPresetChange: (Int) -> Unit,
     showWatermark: Boolean,
     onShowWatermarkChange: (Boolean) -> Unit,
     qrBitmap: Bitmap?,
+    onOpenFullscreen: () -> Unit,
     onSaveHistory: () -> Unit
 ) {
     val context = LocalContext.current
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("1. URL 直接生成 QR Code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("1. 生成 QR Code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
-            OutlinedTextField(
-                value = urlInput,
-                onValueChange = onUrlChange,
-                label = { Text("輸入或貼上網址 (URL)") },
-                placeholder = { Text("https://www.google.com") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                trailingIcon = {
-                    IconButton(onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                        if (!clip.isNullOrBlank()) {
-                            onUrlChange(clip.trim())
-                            Toast.makeText(context, "已貼上網址", Toast.LENGTH_SHORT).show()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("url" to "網址", "wifi" to "Wi-Fi", "text" to "純文字").forEach { (key, label) ->
+                    FilterChip(selected = genMode == key, onClick = { onModeChange(key) }, label = { Text(label) })
+                }
+            }
+
+            when (genMode) {
+                "wifi" -> {
+                    OutlinedTextField(value = wifiSsid, onValueChange = onWifiSsidChange, label = { Text("Wi-Fi 名稱 (SSID)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = wifiPass, onValueChange = onWifiPassChange, label = { Text("Wi-Fi 密碼") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("WPA" to "WPA", "WEP" to "WEP", "nopass" to "無密碼").forEach { (k, lbl) ->
+                            FilterChip(selected = wifiEnc == k, onClick = { onWifiEncChange(k) }, label = { Text(lbl) })
                         }
-                    }) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = "貼上")
+                        Spacer(Modifier.weight(1f))
+                        Checkbox(checked = wifiHidden, onCheckedChange = onWifiHiddenChange)
+                        Text("隱藏", style = MaterialTheme.typography.bodySmall)
                     }
                 }
-            )
+                "text" -> {
+                    OutlinedTextField(value = plainTextInput, onValueChange = onPlainTextChange, label = { Text("輸入純文字、地址或備忘") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                }
+                else -> {
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = onUrlChange,
+                        label = { Text("輸入或貼上網址 (URL)") },
+                        placeholder = { Text("https://www.google.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            Row {
+                                IconButton(onClick = {
+                                    val (cleaned, removed) = QrUtils.cleanTrackingUrl(urlInput)
+                                    onUrlChange(cleaned)
+                                    Toast.makeText(context, if (removed > 0) "已清除 $removed 個追蹤參數" else "網址已很乾淨", Toast.LENGTH_SHORT).show()
+                                }) { Icon(Icons.Default.AutoFixHigh, contentDescription = "清理追蹤參數") }
+                                IconButton(onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                                    if (!clip.isNullOrBlank()) { onUrlChange(clip.trim()); Toast.makeText(context, "已貼上網址", Toast.LENGTH_SHORT).show() }
+                                }) { Icon(Icons.Default.ContentPaste, contentDescription = "貼上") }
+                            }
+                        }
+                    )
+                }
+            }
 
-            OutlinedTextField(
-                value = noteInput,
-                onValueChange = onNoteChange,
-                label = { Text("備註／標題（選填，可印在 QR 底部）") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            OutlinedTextField(value = noteInput, onValueChange = onNoteChange, label = { Text("備註／標題（選填，可印在 QR 底部）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+            // 5 QR Color Theme Swatches
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("配色：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                QR_COLOR_PRESETS.forEachIndexed { idx, preset ->
+                    val isSelected = idx == selectedPresetIdx
+                    Box(
+                        modifier = Modifier
+                            .size(if (isSelected) 28.dp else 24.dp)
+                            .clip(CircleShape)
+                            .background(Color(preset.fgInt))
+                            .border(
+                                width = if (isSelected) 2.5.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray,
+                                shape = CircleShape
+                            )
+                            .clickable { onPresetChange(idx) }
+                    )
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf(ErrorCorrectionLevel.L to "L", ErrorCorrectionLevel.M to "M", ErrorCorrectionLevel.Q to "Q", ErrorCorrectionLevel.H to "H")
-                    .forEach { (lvl, label) ->
-                        FilterChip(selected = ecLevel == lvl, onClick = { onEcLevelChange(lvl) }, label = { Text(label) })
-                    }
+                    .forEach { (lvl, label) -> FilterChip(selected = ecLevel == lvl, onClick = { onEcLevelChange(lvl) }, label = { Text(label) }) }
                 Spacer(Modifier.weight(1f))
                 Checkbox(checked = showWatermark, onCheckedChange = onShowWatermarkChange)
                 Text("底部標籤", style = MaterialTheme.typography.bodySmall)
@@ -701,28 +1014,33 @@ private fun GeneratorCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .clickable(enabled = qrBitmap != null) { onOpenFullscreen() }
                     .padding(18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (qrBitmap != null) {
-                    Image(
-                        bitmap = qrBitmap.asImageBitmap(),
-                        contentDescription = "生成的 QR Code",
-                        modifier = Modifier
-                            .size(240.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White)
-                            .padding(6.dp)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "生成的 QR Code",
+                            modifier = Modifier.size(230.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)
+                        )
+                        Text("點擊 QR Code 可全螢幕最高亮度展示", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 } else {
-                    Text("請輸入網址以即時生成 QR Code", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("請輸入內容以即時生成 QR Code", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = onOpenFullscreen, enabled = qrBitmap != null, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("高亮展示")
+                }
+                FilledTonalButton(
                     onClick = {
                         if (qrBitmap != null) {
                             onSaveHistory()
@@ -737,21 +1055,10 @@ private fun GeneratorCard(
                     Spacer(Modifier.width(4.dp))
                     Text("存相簿")
                 }
-
-                FilledTonalButton(
-                    onClick = {
-                        if (qrBitmap != null) {
-                            onSaveHistory()
-                            QrUtils.shareBitmap(context, qrBitmap)
-                        }
-                    },
-                    enabled = qrBitmap != null,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("分享圖")
-                }
+                OutlinedButton(
+                    onClick = { if (qrBitmap != null) { onSaveHistory(); QrUtils.shareBitmap(context, qrBitmap) } },
+                    enabled = qrBitmap != null
+                ) { Icon(Icons.Default.Share, contentDescription = "分享圖", modifier = Modifier.size(18.dp)) }
             }
         }
     }
@@ -759,24 +1066,26 @@ private fun GeneratorCard(
 
 @Composable
 private fun PhotoScannerCard(
-    autoOpenChrome: Boolean,
-    onAutoOpenChange: (Boolean) -> Unit,
+    previewBeforeOpen: Boolean,
+    onPreviewBeforeOpenChange: (Boolean) -> Unit,
     isScanning: Boolean,
     scanStatusMessage: String?,
     batchResults: List<BatchScanResult>,
     onOpenLiveCamera: () -> Unit,
     onPickSinglePhoto: () -> Unit,
-    onPickMultiPhotos: () -> Unit
+    onPickMultiPhotos: () -> Unit,
+    onPickAnyFile: () -> Unit,
+    onInspectResult: (QrInspection) -> Unit
 ) {
     val context = LocalContext.current
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("2. 掃描相片／即時相機開 Chrome", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("2. 匯入圖片／SVG／PDF 與相機掃描", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -789,10 +1098,10 @@ private fun PhotoScannerCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("掃描後自動以 Chrome 開啟網頁", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                        Text("支援即時相機、相簿選圖或系統分享圖片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("掃描後先彈出「智慧預覽卡片」確認", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                        Text("自動辨識 Google Form／YouTube／Wi-Fi，看完再開啟", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = autoOpenChrome, onCheckedChange = onAutoOpenChange)
+                    Switch(checked = previewBeforeOpen, onCheckedChange = onPreviewBeforeOpenChange)
                 }
             }
 
@@ -806,24 +1115,34 @@ private fun PhotoScannerCard(
                 Text("即時相機掃描 QR Code", fontWeight = FontWeight.Bold)
             }
 
+            FilledTonalButton(
+                onClick = onPickAnyFile,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("匯入 .SVG / .PDF / WebP / 任何圖檔", fontWeight = FontWeight.Bold)
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
+                OutlinedButton(
                     onClick = onPickSinglePhoto,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("單張相片", fontWeight = FontWeight.SemiBold)
+                    Text("相簿單張", fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = onPickMultiPhotos,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("多張批次", fontWeight = FontWeight.SemiBold)
+                    Text("相簿多張", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -835,50 +1154,45 @@ private fun PhotoScannerCard(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("正在辨識相片中的 QR Code...")
+                    Text("正在解析檔案中的 QR Code...")
                 }
             }
 
             if (!scanStatusMessage.isNullOrBlank()) {
-                Text(
-                    text = scanStatusMessage,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(text = scanStatusMessage, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
 
             batchResults.forEach { res ->
+                val info = res.inspection
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (res.decoded != null) "結果 #${res.index} 辨識成功" else "結果 #${res.index} 未偵測到 QR Code",
+                            text = if (info != null) "${info.categoryEmoji} #${res.index} ${info.categoryLabel}" else "結果 #${res.index} 未偵測到 QR Code",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (res.decoded != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            color = if (info != null) Color(info.accentHex) else MaterialTheme.colorScheme.error
                         )
-                        if (res.decoded != null) {
-                            Text(res.decoded, style = MaterialTheme.typography.bodyMedium)
+                        if (info != null) {
+                            Text(
+                                text = info.wifiInfo?.let { "Wi-Fi：${it.ssid} ｜ 密碼：${it.password.ifEmpty { "(無密碼)" }}" } ?: info.normalizedContent,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (res.isUrl) {
-                                    Button(onClick = { QrUtils.openInChrome(context, res.decoded) }) {
+                                OutlinedButton(onClick = { onInspectResult(info) }) {
+                                    Text("詳情預覽")
+                                }
+                                if (info.isUrl) {
+                                    Button(onClick = { QrUtils.openInChrome(context, info.normalizedContent) }) {
                                         Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("Chrome 開啟")
                                     }
-                                }
-                                OutlinedButton(onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("QRQuick", res.decoded))
-                                    Toast.makeText(context, "已複製", Toast.LENGTH_SHORT).show()
-                                }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("複製")
                                 }
                             }
                         }
@@ -922,7 +1236,7 @@ private fun HistoryCard(
     }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
@@ -946,7 +1260,7 @@ private fun HistoryCard(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("搜尋網址或自訂備註...") },
+                placeholder = { Text("搜尋網址、網域或自訂備註...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -962,8 +1276,10 @@ private fun HistoryCard(
                 Text("找不到符合條件的歷史紀錄。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             } else {
                 filtered.take(40).forEach { item ->
+                    val info = QrUtils.inspectQrContent(item.content)
+                    val domain = QrUtils.extractDomain(item.content)
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = if (item.pinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -973,12 +1289,25 @@ private fun HistoryCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = (if (item.pinned) "★ " else "") + if (item.type == "scan") "掃描紀錄" else "生成 QR",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = (if (item.pinned) "★ " else "") + if (item.type == "scan") "掃描紀錄" else "生成 QR",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(info.accentHex).copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = "${info.categoryEmoji} ${domain.ifEmpty { info.categoryLabel }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(info.accentHex),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
                                 Row {
                                     IconButton(onClick = { onTogglePin(item.id) }, modifier = Modifier.size(32.dp)) {
                                         Icon(
@@ -999,17 +1328,27 @@ private fun HistoryCard(
                                 Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                             }
                             Text(
-                                text = item.content,
+                                text = info.wifiInfo?.let { "Wi-Fi：${it.ssid} ｜ 密碼：${it.password.ifEmpty { "(無密碼)" }}" } ?: item.content,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (QrUtils.isWebUrl(QrUtils.normalizeUrl(item.content))) {
-                                    TextButton(onClick = { QrUtils.openInChrome(context, item.content) }) {
+                                if (info.isUrl) {
+                                    TextButton(onClick = { QrUtils.openInChrome(context, info.normalizedContent) }) {
                                         Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("Chrome 開啟")
+                                    }
+                                } else if (info.wifiInfo != null && info.wifiInfo.password.isNotEmpty()) {
+                                    TextButton(onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("WiFiPassword", info.wifiInfo.password))
+                                        Toast.makeText(context, "已複製 Wi-Fi 密碼", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("複製密碼")
                                     }
                                 }
                                 TextButton(onClick = { onLoadToGenerator(item) }) {

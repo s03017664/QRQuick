@@ -20,7 +20,7 @@ data class HistoryItem(
 object HistoryStore {
     private const val PREF_NAME = "qrquick_prefs"
     private const val KEY_HISTORY = "history_json"
-    private const val KEY_AUTO_OPEN = "auto_open_chrome"
+    private const val KEY_PREVIEW_BEFORE_OPEN = "preview_before_open"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_GIST_TOKEN = "gist_token"
     private const val KEY_GIST_ID = "gist_id"
@@ -116,7 +116,7 @@ object HistoryStore {
         }
         return JSONObject().apply {
             put("app", "QRQuick")
-            put("version", "1.2.0")
+            put("version", "1.4.0")
             put("items", arr)
         }.toString(2)
     }
@@ -189,11 +189,11 @@ object HistoryStore {
         }
     }
 
-    fun getAutoOpenChrome(context: Context): Boolean =
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_OPEN, true)
+    fun getPreviewBeforeOpen(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean(KEY_PREVIEW_BEFORE_OPEN, true)
 
-    fun setAutoOpenChrome(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_OPEN, enabled).apply()
+    fun setPreviewBeforeOpen(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_PREVIEW_BEFORE_OPEN, enabled).apply()
     }
 
     fun getThemeMode(context: Context): String =

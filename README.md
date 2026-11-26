@@ -1,31 +1,29 @@
-# QRQuick v1.2.0 — 跨平台 QR Code 工具（即時相機 + 相片掃描開 Chrome + GitHub Gist 雲端同步）
+# QRQuick v1.4.0 — 多格式 SVG/PDF 匯入 · 掃描智慧預覽 · 質感升級
 
-**QRQuick v1.2.0** 支援 **Android 原生手機／摺疊機（Samsung Galaxy Z Fold 7）** 與 **Windows／Mac 桌面獨立安裝 PWA**，可直接覆蓋舊版（`v1.0.0` / `v1.1.0`）無痛升級，完整保留所有 URL 歷史紀錄。
-
----
-
-## v1.2.0 新增功能
-
-1. **即時相機掃描（Live Camera Scanner）**：
-   - **Android 原生版**：採用 **CameraX + Google ML Kit** 全螢幕即時掃描，內建 **手電筒（閃光燈）開關**，掃描到網址後立即自動以 **Google Chrome (`com.android.chrome`)** 開啟並寫入歷史紀錄。
-   - **桌面／行動 PWA 版**：支援 `getUserMedia` 即時開啟鏡頭掃描，辨識成功即自動關閉鏡頭並開啟網頁。
-2. **GitHub Gist 跨裝置雲端雙向同步（Android ↔ 電腦 PWA）**：
-   - 使用私密 Gist 檔案 `qrquick_history.json` 進行雙向智慧合併（自動保留置頂狀態、備註標題與最新時間）。
-   - 首次同步無需手動建立 Gist：只要填入具備 `gist` 權限的 GitHub Token 並留空 Gist ID，App 會自動搜尋或建立私密 Gist 並記住 ID。
+**QRQuick v1.4.0** 維持相同的 `applicationId`（`com.qrquick.app`）與資料鍵值，`versionCode` 已遞增至 **`5`**；推上 GitHub 後由 GitHub Actions 自動打包成固定簽名 `QRQuick-v1.4.0-release.apk`，下載後直接安裝即可覆蓋舊版，**免重裝、不遺失任何紀錄**。
 
 ---
 
-## 如何設定 GitHub Gist 雲端同步（只需 1 分鐘）
+## v1.4.0 新增與優化亮點
 
-1. 登入 [GitHub Token 設定頁](https://github.com/settings/tokens)，點擊 **Generate new token (classic)**。
-2. 權限只需勾選 **`gist`** 一項即可，點擊產生並複製 Token（以 `ghp_` 開頭）。
-3. 在手機 App 點擊右上角 **雲端同步圖示**（或在電腦 PWA 展開「GitHub Gist 跨裝置雲端雙向同步」），貼上 Token 並點擊 **「立即雙向同步」**（Gist ID 首次可留空，系統會自動建立私密 Gist）。
-4. 在另一台裝置填入相同的 Token，點擊 **「立即雙向同步」** 即可自動抓到同一份 `qrquick_history.json` 完成跨裝置同步！
+1. **多格式 QR 圖片／檔案匯入解碼（含 `.svg` 與 `.pdf`）**：
+   - **Android 原生版**：整合 `AndroidSVG` 與原生 `PdfRenderer`，點擊 **「匯入 .SVG / .PDF / WebP / 任何圖檔」** 即可匯入 `.svg`、`.pdf`（第一頁）、`.png`、`.jpg`、`.jfif`、`.webp`、`.bmp`、`.gif`、`.heif`，並自動為透明底 QR 補上純白背景提升辨識率。
+   - **桌面 PWA 版**：支援 `.svg`、`.png`、`.jpg`、`.jfif`、`.webp`、`.bmp`、`.gif`、`.avif`、`.ico` 拖放或貼上解碼，並新增 **「下載 SVG 向量」** 匯出無損放大 QR Code。
+2. **掃描後先彈出「智慧預覽卡片」確認再開啟**：
+   - 掃描任何 QR Code（相片／SVG／PDF／即時相機）後，預設先彈出清晰卡片，自動辨識是 **Google Form 表單、Google 試算表／文件／簡報、YouTube 影片、Google 地圖、WhatsApp、Instagram、Facebook、GitHub、Wi-Fi 連線、電郵／電話** 還是一般網站，同時標示 **HTTPS 安全連線** 或 **非加密 HTTP 提醒**，偵測到追蹤參數還可一鍵「清理追蹤後以 Chrome 開啟」。
+3. **介面外觀美化與實用化打磨**：
+   - 現代漸層品牌識別與快速統計條（總紀錄／置頂／預覽模式狀態）。
+   - 內建 **5 組高對比質感配色主題**（深藍黑、靛藍、森綠、暖棕、紫羅蘭）一鍵套用。
 
 ---
 
-## 免重裝覆蓋升級機制（v1.0.0 → v1.1.0 → v1.2.0）
+## 3 行指令推送至 GitHub 自動打包 v1.4.0 APK
 
-- Android 維持相同 `applicationId`（`com.qrquick.app`），`versionCode` 已遞增至 **`3`**（`versionName = "1.2.0"`），並共用相同 `SharedPreferences` 儲存鍵值。
-- 只要已在 GitHub Repository 的 **Settings → Secrets and variables → Actions** 設定好 4 個 Keystore Secrets（`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`），下載新版 `QRQuick-v1.2.0-release.apk` 直接安裝即可覆蓋升級，**免解除安裝且保留全部紀錄**。
-- 桌面版 PWA 推送後會透過 `qrquick-v1.2.0-cache-v3` 自動更新，重新開啟即為最新版。
+1. 解壓縮 `QRQuick_v1.4.0_CrossPlatform.zip`，將 `QRQuick` 裡面的檔案覆蓋至你原本電腦的 `QRQuick` 資料夾（保留隱藏的 `.git`）。
+2. 在該資料夾打開 PowerShell 執行：
+   ```powershell
+   git add .
+   git commit -m "Release QRQuick v1.4.0"
+   git push
+   ```
+3. 打開 `https://github.com/s03017664/QRQuick` → **`Actions`**，等待 `Build Signed Android APK (QRQuick)` 變成綠色勾號後，下載底部 **Artifacts** 的 **`QRQuick-v1.4.0-APK`** 直接安裝覆蓋舊版即可！
