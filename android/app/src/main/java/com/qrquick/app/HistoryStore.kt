@@ -116,7 +116,7 @@ object HistoryStore {
         }
         return JSONObject().apply {
             put("app", "QRQuick")
-            put("version", "1.4.0")
+            put("version", "1.5.0")
             put("items", arr)
         }.toString(2)
     }

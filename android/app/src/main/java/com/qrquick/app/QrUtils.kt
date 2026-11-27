@@ -342,6 +342,30 @@ object QrUtils {
         decodeUriDirectlyWithMlKit(context, uri)
     }
 
+
+    suspend fun decodeQrFromSvgText(svgText: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val svg = SVG.getFromString(svgText)
+            val targetSize = 1200
+            if (svg.documentViewBox == null) {
+                val w = svg.documentWidth.takeIf { it > 0f } ?: 512f
+                val h = svg.documentHeight.takeIf { it > 0f } ?: 512f
+                svg.setDocumentViewBox(0f, 0f, w, h)
+            }
+            svg.setDocumentWidth("1200px")
+            svg.setDocumentHeight("1200px")
+            val bmp = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.WHITE)
+            svg.renderToCanvas(canvas)
+            val res = decodeBitmapWithMlKitThenZxing(bmp)
+            bmp.recycle()
+            res
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun renderSvgToWhiteBitmap(context: Context, uri: Uri): Bitmap? {
         return try {
             val svg = context.contentResolver.openInputStream(uri)?.use { SVG.getFromInputStream(it) } ?: return null

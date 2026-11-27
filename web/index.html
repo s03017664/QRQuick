@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1E3A8A" />
-  <title>QRQuick v1.4.0 — 支援 SVG 多格式匯入、掃描智慧預覽、質感升級</title>
+  <title>QRQuick v1.5.0 — 支援 SVG 多格式匯入、掃描智慧預覽、質感升級</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -302,7 +302,7 @@
         <div class="brand-icon" aria-hidden="true">QR</div>
         <div>
           <div class="brand-title">
-            QRQuick <span class="version-badge">v1.4.0</span>
+            QRQuick <span class="version-badge">v1.5.0</span>
           </div>
           <div class="brand-sub">多格式 SVG／圖片匯入 · 掃描智慧預覽確認 · 質感配色與雲端同步</div>
         </div>
@@ -443,8 +443,12 @@
         </label>
       </div>
 
+      <button id="pasteImageBtn" class="btn btn-primary" style="width:100%;padding:13px 16px;font-size:0.95rem;margin-bottom:10px;">
+        📋 直接貼上截圖即變網址（免存檔 · 或按 Ctrl+V）
+      </button>
+
       <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
-        <button id="startCameraBtn" class="btn btn-primary" style="flex:1;">📷 開啟即時相機掃描</button>
+        <button id="startCameraBtn" class="btn" style="flex:1;">📷 即時相機掃描</button>
         <button id="pickPhotoBtn" class="btn" style="flex:1;">🖼️ 匯入圖片 / SVG（可多選）</button>
       </div>
 
@@ -462,7 +466,7 @@
       <input id="photoInput" type="file" accept="image/*,.svg,.jfif,.webp,.bmp,.gif,.avif,.ico" multiple style="display:none;" />
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="選擇或拖放 PNG、JPG、SVG、WebP、JFIF 等 QR 檔案">
         <div class="dropzone-icon">📂</div>
-        <div class="dropzone-title">拖放 QR 圖片或 SVG 到此處，或隨時按 Ctrl+V 貼上截圖</div>
+        <div class="dropzone-title">截圖後直接按 Ctrl+V 或點上方「貼上截圖」免存檔掃描！</div>
         <div class="dropzone-hint">自動補白處理透明背景，大幅提升 SVG 與透明 PNG 的辨識成功率</div>
         <div class="format-badges">
           <span class="fmt-chip">.SVG</span>
@@ -1498,7 +1502,7 @@
             method: 'POST', headers,
             body: JSON.stringify({
               description: 'QRQuick Cross-Platform URL History Sync', public: false,
-              files: { [GIST_FILENAME]: { content: JSON.stringify({ app: 'QRQuick', version: '1.4.0', items: historyData }, null, 2) } }
+              files: { [GIST_FILENAME]: { content: JSON.stringify({ app: 'QRQuick', version: '1.5.0', items: historyData }, null, 2) } }
             })
           });
           if (!createResp.ok) throw new Error(`建立私密 Gist 失敗 (HTTP ${createResp.status})`);
@@ -1521,7 +1525,7 @@
         saveHistory();
         const patchResp = await fetch(`https://api.github.com/gists/${gistId}`, {
           method: 'PATCH', headers,
-          body: JSON.stringify({ files: { [GIST_FILENAME]: { content: JSON.stringify({ app: 'QRQuick', version: '1.4.0', items: historyData }, null, 2) } } })
+          body: JSON.stringify({ files: { [GIST_FILENAME]: { content: JSON.stringify({ app: 'QRQuick', version: '1.5.0', items: historyData }, null, 2) } } })
         });
         if (!patchResp.ok) throw new Error(`寫回 Gist 失敗 (HTTP ${patchResp.status})`);
         gistIdInput.value = gistId; localStorage.setItem(GIST_ID_KEY, gistId);
@@ -1600,9 +1604,87 @@
     dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
     dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
     dropzone.addEventListener('drop', (e) => { e.preventDefault(); dropzone.classList.remove('dragover'); if (e.dataTransfer.files?.length) handlePhotoFiles(e.dataTransfer.files); });
+    async function extractFilesFromClipboardItems(clipboardItems) {
+      const files = [];
+      for (const item of clipboardItems) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const ext = imgType.split('/')[1]?.replace('+xml', '') || 'png';
+          files.push(new File([blob], `截圖貼上.${ext}`, { type: imgType }));
+          continue;
+        }
+        if (item.types.includes('text/html')) {
+          const htmlText = await (await item.getType('text/html')).text();
+          const m = htmlText.match(/src=["'](data:image\/[^"']+)["']/i);
+          if (m) {
+            const resp = await fetch(m[1]);
+            const blob = await resp.blob();
+            files.push(new File([blob], '貼上的圖片.png', { type: blob.type || 'image/png' }));
+            continue;
+          }
+        }
+        if (item.types.includes('text/plain')) {
+          const txt = (await (await item.getType('text/plain')).text()).trim();
+          if (/^<svg[\s>]/i.test(txt) && /<\/svg>/i.test(txt)) {
+            files.push(new File([txt], '貼上的向量圖.svg', { type: 'image/svg+xml' }));
+          }
+        }
+      }
+      return files;
+    }
+
+    async function pasteScreenshotFromClipboard() {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        showToast('請直接按鍵盤 Ctrl + V 貼上剛擷取的截圖！');
+        return;
+      }
+      try {
+        const items = await navigator.clipboard.read();
+        const files = await extractFilesFromClipboardItems(items);
+        if (files.length) {
+          switchTab('scan');
+          await handlePhotoFiles(files);
+        } else {
+          showToast('剪貼簿中沒有圖片，請先截圖（如 F7 / Win+Shift+S）再按貼上');
+        }
+      } catch (err) {
+        showToast('無法自動讀取剪貼簿，請直接按鍵盤 Ctrl + V 貼上截圖');
+      }
+    }
+
+    document.getElementById('pasteImageBtn').addEventListener('click', pasteScreenshotFromClipboard);
+
     window.addEventListener('paste', (e) => {
-      const imgFiles = Array.from(e.clipboardData?.items || []).filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
-      if (imgFiles.length) { switchTab('scan'); handlePhotoFiles(imgFiles); }
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const imgFiles = Array.from(dt.items || [])
+        .filter((i) => i.type.startsWith('image/'))
+        .map((i) => i.getAsFile())
+        .filter(Boolean);
+      if (imgFiles.length) {
+        e.preventDefault();
+        switchTab('scan');
+        handlePhotoFiles(imgFiles);
+        return;
+      }
+      // Also detect pasted raw <svg>...</svg> or HTML <img src="data:image/..."> when not typing in textareas
+      const htmlStr = dt.getData('text/html') || '';
+      const dataUriMatch = htmlStr.match(/src=["'](data:image\/[^"']+)["']/i);
+      if (dataUriMatch) {
+        e.preventDefault();
+        fetch(dataUriMatch[1]).then((r) => r.blob()).then((blob) => {
+          switchTab('scan');
+          handlePhotoFiles([new File([blob], '貼上的圖片.png', { type: blob.type || 'image/png' })]);
+        });
+        return;
+      }
+      const plain = (dt.getData('text/plain') || '').trim();
+      if (/^<svg[\s>]/i.test(plain) && /<\/svg>/i.test(plain)) {
+        e.preventDefault();
+        switchTab('scan');
+        handlePhotoFiles([new File([plain], '貼上的向量圖.svg', { type: 'image/svg+xml' })]);
+      }
     });
     openAllScannedBtn.addEventListener('click', () => { lastBatchUrls.forEach((u) => window.open(u, '_blank', 'noopener,noreferrer')); });
     document.getElementById('clearScannedBtn').addEventListener('click', () => { batchResults.innerHTML = ''; batchToolbar.style.display = 'none'; lastBatchUrls = []; });
@@ -1627,7 +1709,7 @@
     });
     document.getElementById('exportJsonBtn').addEventListener('click', () => {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'QRQuick', version: '1.4.0', items: historyData }, null, 2)], { type: 'application/json' }));
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'QRQuick', version: '1.5.0', items: historyData }, null, 2)], { type: 'application/json' }));
       a.download = `QRQuick_backup_${new Date().toISOString().slice(0, 10)}.json`; a.click();
       showToast('已匯出 JSON 備份檔');
     });
@@ -1664,7 +1746,7 @@
       if (!deferredInstallPrompt) return;
       deferredInstallPrompt.prompt();
       const { outcome } = await deferredInstallPrompt.userChoice;
-      if (outcome === 'accepted') { document.getElementById('installBtn').style.display = 'none'; showToast('正在安裝 QRQuick v1.4.0 桌面版'); }
+      if (outcome === 'accepted') { document.getElementById('installBtn').style.display = 'none'; showToast('正在安裝 QRQuick v1.5.0 桌面版'); }
       deferredInstallPrompt = null;
     });
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});

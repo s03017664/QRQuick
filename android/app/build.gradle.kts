@@ -18,12 +18,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // 維持相同 applicationId，搭配固定簽名檔即可由 v1.2.0 / v1.3.0 直接覆蓋升級至 v1.4.0
+        // 維持相同 applicationId，搭配固定簽名檔即可由舊版直接覆蓋升級至 v1.5.0
         applicationId = "com.qrquick.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -93,22 +93,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Google ML Kit Barcode Scanning (高精度離線圖片 & 即時相機 QR 解碼)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
-    // CameraX (原生即時相機掃描 + 手電筒控制)
     val cameraxVersion = "1.4.1"
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
-    // ZXing Core (高效離線 QR Code 生成 + 備援解碼)
     implementation("com.google.zxing:core:3.5.3")
-
-    // AndroidSVG (支援直接匯入 .svg 向量 QR Code 檔案解碼)
     implementation("com.caverock:androidsvg-aar:1.4")
-
-    // Coroutines for async decoding & GitHub Gist sync
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qrquick-v1.4.0-cache-v5';
+const CACHE_NAME = 'qrquick-v1.5.0-cache-v6';
 const ASSETS = [
   './',
   './index.html',

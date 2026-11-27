@@ -1,7 +1,7 @@
 {
-  "name": "QRQuick v1.4.0",
-  "short_name": "QRQuick v1.4.0",
-  "description": "支援 SVG 與多格式 QR 圖片匯入、掃描智慧預覽確認再開 Chrome、質感配色主題與 GitHub Gist 雲端同步",
+  "name": "QRQuick v1.5.0",
+  "short_name": "QRQuick v1.5.0",
+  "description": "支援一鍵貼上截圖即變網址（免存檔）、SVG／多格式匯入、掃描智慧預覽與 GitHub Gist 雲端同步",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

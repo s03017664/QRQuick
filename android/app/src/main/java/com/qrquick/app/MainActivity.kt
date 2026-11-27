@@ -347,6 +347,37 @@ fun QRQuickApp(
         }
     }
 
+    fun pasteImageFromClipboard() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip
+        if (clip == null || clip.itemCount == 0) {
+            Toast.makeText(context, "剪貼簿目前是空的，請先複製圖片或截圖", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = clip.getItemAt(0)
+        if (item.uri != null) {
+            scanFileUris(listOf(item.uri))
+            return
+        }
+        val text = item.coerceToText(context)?.toString()?.trim().orEmpty()
+        if (text.startsWith("<svg", ignoreCase = true) && text.contains("</svg>", ignoreCase = true)) {
+            scope.launch {
+                isScanning = true
+                scanStatusMessage = "正在解析剪貼簿中的 SVG QR Code..."
+                val decoded = QrUtils.decodeQrFromSvgText(text)
+                isScanning = false
+                if (!decoded.isNullOrBlank()) {
+                    handleLiveCameraResult(decoded)
+                } else {
+                    scanStatusMessage = "剪貼簿 SVG 中找不到清晰的 QR Code"
+                    Toast.makeText(context, "未偵測到 QR Code", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+        Toast.makeText(context, "剪貼簿裡沒有圖片（可先截圖複製，或在瀏覽器長按圖片選「複製圖片」）", Toast.LENGTH_LONG).show()
+    }
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -695,6 +726,7 @@ fun QRQuickApp(
                             isScanning = isScanning,
                             scanStatusMessage = scanStatusMessage,
                             batchResults = batchScanResults,
+                            onPasteClipboard = { pasteImageFromClipboard() },
                             onOpenLiveCamera = { launchLiveCamera() },
                             onPickSinglePhoto = {
                                 singlePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1071,6 +1103,7 @@ private fun PhotoScannerCard(
     isScanning: Boolean,
     scanStatusMessage: String?,
     batchResults: List<BatchScanResult>,
+    onPasteClipboard: () -> Unit,
     onOpenLiveCamera: () -> Unit,
     onPickSinglePhoto: () -> Unit,
     onPickMultiPhotos: () -> Unit,
@@ -1106,8 +1139,18 @@ private fun PhotoScannerCard(
             }
 
             Button(
-                onClick = onOpenLiveCamera,
+                onClick = onPasteClipboard,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("直接貼上剪貼簿圖片掃描（免存檔）", fontWeight = FontWeight.Bold)
+            }
+
+            FilledTonalButton(
+                onClick = onOpenLiveCamera,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(20.dp))

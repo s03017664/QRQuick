@@ -1,29 +1,28 @@
-# QRQuick v1.4.0 — 多格式 SVG/PDF 匯入 · 掃描智慧預覽 · 質感升級
+# QRQuick v1.5.0 — 截圖直接貼上即變網址（免存檔）· 多格式匯入 · 智慧預覽
 
-**QRQuick v1.4.0** 維持相同的 `applicationId`（`com.qrquick.app`）與資料鍵值，`versionCode` 已遞增至 **`5`**；推上 GitHub 後由 GitHub Actions 自動打包成固定簽名 `QRQuick-v1.4.0-release.apk`，下載後直接安裝即可覆蓋舊版，**免重裝、不遺失任何紀錄**。
-
----
-
-## v1.4.0 新增與優化亮點
-
-1. **多格式 QR 圖片／檔案匯入解碼（含 `.svg` 與 `.pdf`）**：
-   - **Android 原生版**：整合 `AndroidSVG` 與原生 `PdfRenderer`，點擊 **「匯入 .SVG / .PDF / WebP / 任何圖檔」** 即可匯入 `.svg`、`.pdf`（第一頁）、`.png`、`.jpg`、`.jfif`、`.webp`、`.bmp`、`.gif`、`.heif`，並自動為透明底 QR 補上純白背景提升辨識率。
-   - **桌面 PWA 版**：支援 `.svg`、`.png`、`.jpg`、`.jfif`、`.webp`、`.bmp`、`.gif`、`.avif`、`.ico` 拖放或貼上解碼，並新增 **「下載 SVG 向量」** 匯出無損放大 QR Code。
-2. **掃描後先彈出「智慧預覽卡片」確認再開啟**：
-   - 掃描任何 QR Code（相片／SVG／PDF／即時相機）後，預設先彈出清晰卡片，自動辨識是 **Google Form 表單、Google 試算表／文件／簡報、YouTube 影片、Google 地圖、WhatsApp、Instagram、Facebook、GitHub、Wi-Fi 連線、電郵／電話** 還是一般網站，同時標示 **HTTPS 安全連線** 或 **非加密 HTTP 提醒**，偵測到追蹤參數還可一鍵「清理追蹤後以 Chrome 開啟」。
-3. **介面外觀美化與實用化打磨**：
-   - 現代漸層品牌識別與快速統計條（總紀錄／置頂／預覽模式狀態）。
-   - 內建 **5 組高對比質感配色主題**（深藍黑、靛藍、森綠、暖棕、紫羅蘭）一鍵套用。
+**QRQuick v1.5.0** 維持相同的 `applicationId`（`com.qrquick.app`），`versionCode` 已遞增至 **`6`**，推上 GitHub 後即可自動打包覆蓋舊版 APK 免重裝，並自動更新電腦桌面版 PWA。
 
 ---
 
-## 3 行指令推送至 GitHub 自動打包 v1.4.0 APK
+## v1.5.0 核心新亮點：免存檔「貼上截圖即掃描」
 
-1. 解壓縮 `QRQuick_v1.4.0_CrossPlatform.zip`，將 `QRQuick` 裡面的檔案覆蓋至你原本電腦的 `QRQuick` 資料夾（保留隱藏的 `.git`）。
-2. 在該資料夾打開 PowerShell 執行：
+- **電腦桌面版（PWA）**：
+  - 用 **F7 截圖工具 / `Win + Shift + S` / `PrintScreen` / 網頁右鍵複製圖片** 擷取畫面上的 QR Code 後，**完全不用開小畫家存檔、不用找檔案路徑**！
+  - 直接在 QRQuick 點擊頂部大按鈕 **「📋 直接貼上截圖即變網址」**，或隨時按 **`Ctrl + V`**，立即自動辨識 QR Code 並彈出智慧預覽卡片顯示網址、類型與開啟按鈕。
+  - 同時支援直接貼上圖片（PNG/JPG/BMP/WebP）、網頁複製的 `<img>` 以及原始 `<svg>` 程式碼。
+- **Android 原生版**：
+  - 新增 **「📋 直接貼上剪貼簿圖片掃描（免存檔）」** 主按鈕，支援 Samsung 截圖剪貼簿、瀏覽器長按「複製圖片」及 SVG 文字一鍵貼上辨識。
+
+---
+
+## 3 行指令更新至 v1.5.0
+
+1. 解壓縮 `QRQuick_v1.5.0_CrossPlatform.zip`，將 `QRQuick` 內的 `.github`、`android`、`web`、`README.md` 複製並覆蓋進你電腦的 `G:\我的雲端硬碟\_Z drive\_AI project_2026\要去github上載\QRQuick`（保留隱藏的 `.git`）。
+2. 在 PowerShell 執行：
    ```powershell
+   cd "G:\我的雲端硬碟\_Z drive\_AI project_2026\要去github上載\QRQuick"
    git add .
-   git commit -m "Release QRQuick v1.4.0"
+   git commit -m "Update to QRQuick v1.5.0"
    git push
    ```
-3. 打開 `https://github.com/s03017664/QRQuick` → **`Actions`**，等待 `Build Signed Android APK (QRQuick)` 變成綠色勾號後，下載底部 **Artifacts** 的 **`QRQuick-v1.4.0-APK`** 直接安裝覆蓋舊版即可！
+3. 前往 GitHub **`Actions`** 下載 `QRQuick-v1.5.0-APK` 直接安裝覆蓋手機舊版；電腦版 PWA 重新開啟（或按 `Ctrl + F5`）即自動更新至 **v1.5.0**。
